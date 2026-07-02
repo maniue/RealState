@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm --version)",
+      "Bash(npx --version)",
+      "Read(//private/tmp/**)",
+      "Bash(rm -rf re-scaffold)",
+      "Bash(npx --yes create-next-app@latest re-scaffold --ts --tailwind --eslint --app --src-dir --import-alias \"@/*\" --use-npm --no-turbopack --yes)",
+      "Bash(rsync -a --exclude '.next' /tmp/re-scaffold/ \"/Users/andrepalma/Documents/Real Estate/\")",
+      "Bash(rm -rf /tmp/re-scaffold)",
+      "Bash(npm install *)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(npm run *)",
+      "Bash(grep -E \"^\\\\S+\\\\.\\(tsx|ts\\)$|error|warning\")",
+      "Bash(pkill -f \"next dev\")",
+      "Bash(pkill -f \"next-server\")",
+      "Bash(lsof -ti:3000)",
+      "Bash(xargs kill -9)",
+      "Bash(command -v curl)",
+      "Read(//usr/bin/**)",
+      "Bash(rm -rf .next)",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"compile /properties -> %{http_code} in %{time_total}s\\\\n\" \"http://localhost:3000/properties\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /properties/p1 -> %{http_code}\\\\n\" \"http://localhost:3000/properties/p1\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /contact -> %{http_code}\\\\n\" \"http://localhost:3000/contact\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /dashboard -> %{http_code}\\\\n\" \"http://localhost:3000/dashboard\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /dashboard/properties -> %{http_code}\\\\n\" \"http://localhost:3000/dashboard/properties\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /dashboard/analytics -> %{http_code}\\\\n\" \"http://localhost:3000/dashboard/analytics\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /dashboard/inquiries -> %{http_code}\\\\n\" \"http://localhost:3000/dashboard/inquiries\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"warm /dashboard/agents -> %{http_code}\\\\n\" \"http://localhost:3000/dashboard/agents\")",
+      "Bash(/usr/bin/curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:3000/)",
+      "Bash(rm -f \"/Users/andrepalma/Documents/estate-platform.zip\")",
+      "Bash(zip -rq \"/Users/andrepalma/Documents/estate-platform.zip\" . -x \"node_modules/*\" \".next/*\" \".git/*\" \"*.DS_Store\" \"**/.DS_Store\")",
+      "Read(//Users/andrepalma/Documents/**)",
+      "Bash(awk '{print \"ZIP actualizado:\", $5, $9}')",
+      "Bash(pkill -f \"next start\")",
+      "Bash(sips -Z 360 frame-3.jpg --out /tmp/chk3.jpg)",
+      "Bash(sips -Z 360 frame-4.jpg --out /tmp/chk4.jpg)",
+      "Bash(npm -v)",
+      "Bash(rm -rf /Users/andrepalma/Documents/Open-Generative-AI && ls /Users/andrepalma/Documents/ | head -20)"
+    ]
+  }
+}
