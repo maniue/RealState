@@ -22,8 +22,23 @@ if (typeof window !== "undefined") {
  */
 
 const FRAME_COUNT = 51;
-const frameSrc = (i: number) =>
-  `/hero/seq/${String(i + 1).padStart(3, "0")}.jpg`;
+const FRAME_URLS = Array.from(
+  { length: FRAME_COUNT },
+  (_, index) => `/hero/seq/${String(index + 1).padStart(3, "0")}.jpg`,
+);
+
+type FrameSource = HTMLImageElement | ImageBitmap;
+
+type LoadedFrame = {
+  source: FrameSource;
+  width: number;
+  height: number;
+};
+
+const clampFrame = (value: number) =>
+  Math.max(0, Math.min(FRAME_COUNT - 1, Math.round(value)));
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 export function CinematicHero() {
   const rootRef = React.useRef<HTMLElement>(null);
@@ -34,86 +49,281 @@ export function CinematicHero() {
   React.useEffect(() => {
     const root = rootRef.current;
     const canvas = canvasRef.current;
-    if (!root || !canvas) return;
-    const context = canvas.getContext("2d");
+    const content = contentRef.current;
+    const scrollHint = scrollHintRef.current;
+
+    if (!root || !canvas || !content || !scrollHint) return;
+
+    const context = canvas.getContext("2d", { alpha: false });
     if (!context) return;
+
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
 
     const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
-    // Preload every frame.
-    const images: HTMLImageElement[] = [];
-    const state = { frame: 0 };
+    const frames: Array<LoadedFrame | null> = new Array(FRAME_COUNT).fill(null);
+    const htmlImages: Array<HTMLImageElement | null> = new Array(FRAME_COUNT).fill(
+      null,
+    );
+    const abortController = new AbortController();
+    const sequence = { frame: reduce ? FRAME_COUNT - 1 : 0 };
+    const supportsImageBitmap = typeof window.createImageBitmap === "function";
+    const setContentOpacity = gsap.quickSetter(content, "opacity");
+    const setContentY = gsap.quickSetter(content, "y", "px");
+    const setScrollHintOpacity = gsap.quickTo(scrollHint, "opacity", {
+      duration: 0.3,
+      overwrite: true,
+    });
 
-    const clampFrame = (i: number) =>
-      Math.max(0, Math.min(FRAME_COUNT - 1, Math.round(i)));
+    let rafId = 0;
+    let forceRender = false;
+    let pendingFrame = sequence.frame;
+    let lastDrawnFrame = -1;
+    let lastCanvasWidth = 0;
+    let lastCanvasHeight = 0;
+    let lastSourceWidth = 0;
+    let lastSourceHeight = 0;
+    let drawX = 0;
+    let drawY = 0;
+    let drawWidth = 0;
+    let drawHeight = 0;
 
-    function draw(i: number) {
-      const img = images[clampFrame(i)];
-      if (!img || !img.complete || img.naturalWidth === 0) return;
-      const cw = canvas!.width;
-      const ch = canvas!.height;
-      const ir = img.naturalWidth / img.naturalHeight;
-      const cr = cw / ch;
-      let dw, dh, dx, dy;
-      // "cover" fit
-      if (cr > ir) {
-        dw = cw;
-        dh = cw / ir;
-        dx = 0;
-        dy = (ch - dh) / 2;
-      } else {
-        dh = ch;
-        dw = ch * ir;
-        dy = 0;
-        dx = (cw - dw) / 2;
+    const updateDrawRect = (asset: LoadedFrame) => {
+      const canvasWidth = canvas.width;
+      const canvasHeight = canvas.height;
+
+      if (
+        canvasWidth === lastCanvasWidth &&
+        canvasHeight === lastCanvasHeight &&
+        asset.width === lastSourceWidth &&
+        asset.height === lastSourceHeight
+      ) {
+        return;
       }
-      context!.clearRect(0, 0, cw, ch);
-      context!.drawImage(img, dx, dy, dw, dh);
-    }
 
-    function resize() {
+      const imageRatio = asset.width / asset.height;
+      const canvasRatio = canvasWidth / canvasHeight;
+
+      if (canvasRatio > imageRatio) {
+        drawWidth = canvasWidth;
+        drawHeight = canvasWidth / imageRatio;
+        drawX = 0;
+        drawY = (canvasHeight - drawHeight) / 2;
+      } else {
+        drawHeight = canvasHeight;
+        drawWidth = canvasHeight * imageRatio;
+        drawX = (canvasWidth - drawWidth) / 2;
+        drawY = 0;
+      }
+
+      lastCanvasWidth = canvasWidth;
+      lastCanvasHeight = canvasHeight;
+      lastSourceWidth = asset.width;
+      lastSourceHeight = asset.height;
+    };
+
+    const drawFrame = (frame: number, force = false) => {
+      const nextFrame = clampFrame(frame);
+      const asset = frames[nextFrame];
+
+      if (!asset) return;
+
+      if (
+        !force &&
+        nextFrame === lastDrawnFrame &&
+        canvas.width === lastCanvasWidth &&
+        canvas.height === lastCanvasHeight
+      ) {
+        return;
+      }
+
+      updateDrawRect(asset);
+      context.drawImage(asset.source, drawX, drawY, drawWidth, drawHeight);
+      lastDrawnFrame = nextFrame;
+    };
+
+    const render = () => {
+      rafId = 0;
+      const shouldForce = forceRender;
+      forceRender = false;
+      drawFrame(pendingFrame, shouldForce);
+    };
+
+    const requestRender = (force = false) => {
+      forceRender = forceRender || force;
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(render);
+    };
+
+    const setFrame = (frame: number) => {
+      const nextFrame = clampFrame(frame);
+      if (nextFrame === pendingFrame) return;
+      pendingFrame = nextFrame;
+      requestRender();
+    };
+
+    const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas!.width = Math.floor(canvas!.clientWidth * dpr);
-      canvas!.height = Math.floor(canvas!.clientHeight * dpr);
-      draw(state.frame);
-    }
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
 
-    let firstLoaded = false;
-    for (let i = 0; i < FRAME_COUNT; i++) {
-      const img = new Image();
-      img.src = frameSrc(i);
-      img.onload = () => {
-        if (!firstLoaded) {
-          firstLoaded = true;
-          draw(reduce ? FRAME_COUNT - 1 : 0);
+      if (canvas.width === width && canvas.height === height) return;
+
+      canvas.width = width;
+      canvas.height = height;
+      lastCanvasWidth = 0;
+      lastCanvasHeight = 0;
+      requestRender(true);
+    };
+
+    const updateReveal = (progress: number) => {
+      const reveal = clamp01((progress - 0.82) / 0.16);
+      setContentOpacity(reveal);
+      setContentY(48 * (1 - reveal));
+      setScrollHintOpacity(progress > 0.03 ? 0 : 1);
+    };
+
+    const loadHtmlImage = (index: number) =>
+      new Promise<LoadedFrame | null>((resolve) => {
+        const image = new Image();
+
+        htmlImages[index] = image;
+        image.decoding = "async";
+        image.setAttribute(
+          "fetchpriority",
+          index === pendingFrame ? "high" : "auto",
+        );
+
+        image.onload = () => {
+          resolve({
+            source: image,
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+          });
+        };
+
+        image.onerror = () => resolve(null);
+        image.src = FRAME_URLS[index];
+      });
+
+    const loadFrame = async (index: number) => {
+      if (abortController.signal.aborted || frames[index]) return;
+
+      let asset: LoadedFrame | null = null;
+
+      if (supportsImageBitmap) {
+        try {
+          const response = await fetch(FRAME_URLS[index], {
+            signal: abortController.signal,
+            cache: "force-cache",
+          });
+
+          if (!response.ok) {
+            throw new Error(`Failed to load frame ${index}`);
+          }
+
+          const blob = await response.blob();
+          const bitmap = await createImageBitmap(blob);
+          asset = {
+            source: bitmap,
+            width: bitmap.width,
+            height: bitmap.height,
+          };
+        } catch (error) {
+          if (abortController.signal.aborted) return;
+          asset = await loadHtmlImage(index);
         }
-        if (i === clampFrame(state.frame)) draw(state.frame);
-      };
-      images[i] = img;
-    }
+      } else {
+        asset = await loadHtmlImage(index);
+      }
 
-    resize();
-    window.addEventListener("resize", resize);
+      if (abortController.signal.aborted || !asset) return;
+
+      frames[index] = asset;
+
+      if (index === pendingFrame || lastDrawnFrame === -1) {
+        requestRender(true);
+      }
+    };
+
+    const startPreload = () => {
+      const priorityFrame = reduce ? FRAME_COUNT - 1 : 0;
+      const queue = [
+        priorityFrame,
+        ...Array.from({ length: FRAME_COUNT }, (_, index) => index).filter(
+          (index) => index !== priorityFrame,
+        ),
+      ];
+      const concurrency = supportsImageBitmap ? 4 : 6;
+      let cursor = 0;
+
+      const worker = async () => {
+        while (!abortController.signal.aborted) {
+          const index = queue[cursor];
+          cursor += 1;
+
+          if (index === undefined) return;
+
+          await loadFrame(index);
+        }
+      };
+
+      for (let index = 0; index < concurrency; index += 1) {
+        void worker();
+      }
+    };
+
+    setContentOpacity(reduce ? 1 : 0);
+    setContentY(reduce ? 0 : 48);
+    setScrollHintOpacity(reduce ? 0 : 1);
+
+    resizeCanvas();
+    startPreload();
+
+    window.addEventListener("resize", resizeCanvas);
+    window.visualViewport?.addEventListener("resize", resizeCanvas);
 
     // Reduced motion: hold the final frame + headline, no flight.
     if (reduce) {
-      state.frame = FRAME_COUNT - 1;
-      draw(state.frame);
-      gsap.set(contentRef.current, { opacity: 1, y: 0 });
-      gsap.set(scrollHintRef.current, { opacity: 0 });
-      return () => window.removeEventListener("resize", resize);
+      pendingFrame = FRAME_COUNT - 1;
+      requestRender(true);
+
+      return () => {
+        abortController.abort();
+        window.removeEventListener("resize", resizeCanvas);
+        window.visualViewport?.removeEventListener("resize", resizeCanvas);
+
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+        }
+
+        for (const image of htmlImages) {
+          if (!image) continue;
+          image.onload = null;
+          image.onerror = null;
+        }
+
+        for (const frame of frames) {
+          if (
+            frame &&
+            typeof ImageBitmap !== "undefined" &&
+            frame.source instanceof ImageBitmap
+          ) {
+            frame.source.close();
+          }
+        }
+      };
     }
 
     const ctx = gsap.context(() => {
-      gsap.set(contentRef.current, { opacity: 0, y: 48 });
-
-      gsap.to(state, {
+      gsap.to(sequence, {
         frame: FRAME_COUNT - 1,
         ease: "none",
         snap: { frame: 1 },
-        onUpdate: () => draw(state.frame),
+        onUpdate: () => setFrame(sequence.frame),
         scrollTrigger: {
           trigger: root,
           start: "top top",
@@ -122,32 +332,45 @@ export function CinematicHero() {
           pin: true,
           anticipatePin: 1,
           invalidateOnRefresh: true,
-          onUpdate: (self) => {
-            gsap.to(scrollHintRef.current, {
-              opacity: self.progress > 0.03 ? 0 : 1,
-              duration: 0.3,
-              overwrite: true,
-            });
-            const reveal = gsap.utils.clamp(
-              0,
-              1,
-              (self.progress - 0.82) / 0.16,
-            );
-            gsap.set(contentRef.current, {
-              opacity: reveal,
-              y: 48 * (1 - reveal),
-            });
-          },
+          onUpdate: (self) => updateReveal(self.progress),
         },
       });
     }, root);
 
     const refresh = () => ScrollTrigger.refresh();
-    window.addEventListener("load", refresh);
+
+    if (document.readyState === "complete") {
+      refresh();
+    } else {
+      window.addEventListener("load", refresh);
+    }
 
     return () => {
-      window.removeEventListener("resize", resize);
+      abortController.abort();
+      window.removeEventListener("resize", resizeCanvas);
+      window.visualViewport?.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("load", refresh);
+
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+
+      for (const image of htmlImages) {
+        if (!image) continue;
+        image.onload = null;
+        image.onerror = null;
+      }
+
+      for (const frame of frames) {
+        if (
+          frame &&
+          typeof ImageBitmap !== "undefined" &&
+          frame.source instanceof ImageBitmap
+        ) {
+          frame.source.close();
+        }
+      }
+
       ctx.revert();
     };
   }, []);
