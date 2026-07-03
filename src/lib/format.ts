@@ -1,10 +1,47 @@
 export function formatCurrency(value: number, compact = false): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    notation: compact ? "compact" : "standard",
-    maximumFractionDigits: compact ? 1 : 0,
-  }).format(value);
+
+  if (!compact) {
+
+    return new Intl.NumberFormat("en-US", {
+
+      style: "currency",
+
+      currency: "USD",
+
+      maximumFractionDigits: 0,
+
+    }).format(value);
+
+  }
+
+  const abs = Math.abs(value);
+
+  if (abs >= 1_000_000_000) {
+
+    const n = value / 1_000_000_000;
+
+    return `$${Number.isInteger(n) ? n : n.toFixed(1)}B`;
+
+  }
+
+  if (abs >= 1_000_000) {
+
+    const n = value / 1_000_000;
+
+    return `$${Number.isInteger(n) ? n : n.toFixed(1)}M`;
+
+  }
+
+  if (abs >= 1_000) {
+
+    const n = value / 1_000;
+
+    return `$${Number.isInteger(n) ? n : n.toFixed(1)}K`;
+
+  }
+
+  return `$${value.toLocaleString("en-US")}`;
+
 }
 
 export function formatNumber(value: number, compact = false): string {
